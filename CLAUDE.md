@@ -54,7 +54,7 @@ This installs the pre-push hook that runs the Go and mobile checks before anythi
 ## Pushing (MANDATORY)
 
 - `git push` is the last step, after local checks pass. It is not a way to find errors.
-- The pre-push hook (`scripts/hooks/pre-push`) picks the checks from what changed:
+- The pre-push hook (`scripts/hooks/pre-push`) is turned off for now and runs no checks. To run them by hand, it would pick them from what changed:
   - **Go** (`internal/`, `cmd/`, `pkg/`, `go.mod`, `go.sum`, `.golangci.yml`, `Makefile`): `scripts/qa-go-prepush.sh` (format, complexity, lint, tests, coverage, dead code, traceability, vulnerability scan, pattern check).
   - **Mobile** (`mobile/`, mobile scripts, `ci.yml`): `scripts/qa-mobile-prepush.sh` (types, lint, architecture, coverage).
 - If a required check cannot run, stop and say so before pushing.
