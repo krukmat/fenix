@@ -40,6 +40,7 @@ agent.test.exe
 .claude/settings.json
 docs/plans/*
 !docs/plans/personal_project_rri.md
+!docs/plans/salesforce_flow_change_review_plan.md
 !docs/plans/deterministic-eval/
 !docs/plans/deterministic-eval/*.md
 !docs/plans/fenixcrm_strategic_repositioning_spec.md
@@ -106,3 +107,4 @@ docs/audits/*
 tmp/*
 !docs/plans/ai_workflow_w1_w5_execution_plan.md
 !docs/plans/ai_workflow_w4_benchmark_spec.md
+scripts/__pycache__/*.pyc

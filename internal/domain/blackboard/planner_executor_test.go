@@ -481,3 +481,141 @@ func TestPlannerExecutor_ExecuteWritesOneObservationPerExecutedStep(t *testing.T
 		})
 	}
 }
+
+const (
+	compareToolName = "salesforce.flow.compare"
+	compareEqualRaw = `{"contract_version":"1","operation":"salesforce.flow.compare","status":"succeeded",` +
+		`"fidelity":{"contract_version":"1","level":"guaranteed","flow_family":"record_triggered_after_save",` +
+		`"verification_scopes":["semantic_roundtrip","canonical_fixture_org_dry_run"]},` +
+		`"diff":{"equal":true}}`
+	compareRejectedRaw = `{"contract_version":"1","operation":"salesforce.flow.compare","status":"rejected",` +
+		`"fidelity":{"contract_version":"1","level":"partial","flow_family":"record_triggered_after_save"},` +
+		`"diff":{"equal":true}}`
+)
+
+func TestPlannerExecutor_CompareStepStopsForReview(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		raw          string
+		steps        int
+		wantDeferral string
+		wantReview   string
+	}{
+		{name: "review_only stops before next step", raw: compareEqualRaw, steps: 2, wantDeferral: deferralReasonFlowReview, wantReview: "review_only"},
+		{name: "abstain stops before next step", raw: compareRejectedRaw, steps: 2, wantDeferral: deferralReasonFlowAbstained, wantReview: "abstain"},
+		{name: "compare as last step still stops", raw: compareEqualRaw, steps: 1, wantDeferral: deferralReasonFlowReview, wantReview: "review_only"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, workspace := setupPlannerExecutorDB(t)
+			toolStub := &plannerToolStub{results: map[string]json.RawMessage{compareToolName: json.RawMessage(tc.raw)}}
+			executor := newTestPlannerExecutor(db, time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC), &plannerPolicyStub{}, &plannerApprovalStub{}, toolStub)
+			steps := []ToolSequenceStep{{Sequence: 1, ToolName: compareToolName}, {Sequence: 2, ToolName: "sentinel"}}
+
+			outcome, err := executor.Execute(context.Background(), workspace, readyPlan(workspace.ID, steps[:tc.steps]...))
+			if err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			assertCompareStop(t, executor, workspace, outcome, toolStub, tc.wantDeferral, tc.wantReview)
+		})
+	}
+}
+
+func assertCompareStop(
+	t *testing.T,
+	executor *PlannerExecutor,
+	workspace CognitiveWorkspace,
+	outcome *ExecutionOutcome,
+	toolStub *plannerToolStub,
+	wantDeferral, wantReview string,
+) {
+	t.Helper()
+	if outcome.DeferralReason != wantDeferral {
+		t.Fatalf("DeferralReason = %q, want %q", outcome.DeferralReason, wantDeferral)
+	}
+	last := outcome.Executed[len(outcome.Executed)-1]
+	if last.Step.ToolName != compareToolName || last.Review == nil || string(last.Review.Disposition) != wantReview {
+		t.Fatalf("last executed = %+v, want compare with %s review", last, wantReview)
+	}
+	if got := toolStub.calls[len(toolStub.calls)-1].toolName; got != compareToolName {
+		t.Fatalf("last tool call = %q, want compare (sentinel must not run)", got)
+	}
+	if stored := loadStoredOutcome(t, executor, workspace.ID); stored.DeferralReason != wantDeferral {
+		t.Fatalf("stored DeferralReason = %q, want %q", stored.DeferralReason, wantDeferral)
+	}
+	risks := timelineEvents(t, executor, workspace.ID, EventTypeRisk)
+	if len(risks) != 1 {
+		t.Fatalf("risk events = %d, want 1", len(risks))
+	}
+	assertObservationHasReview(t, executor, workspace.ID)
+}
+
+func assertObservationHasReview(t *testing.T, executor *PlannerExecutor, cwID string) {
+	t.Helper()
+	for _, event := range timelineEvents(t, executor, cwID, EventTypeObservation) {
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatalf("unmarshal observation: %v", err)
+		}
+		if string(payload["tool_name"]) == `"`+compareToolName+`"` {
+			if _, ok := payload["review"]; !ok {
+				t.Fatalf("compare observation has no review: %s", event.Payload)
+			}
+			return
+		}
+	}
+	t.Fatal("no compare observation found")
+}
+
+func TestPlannerExecutor_CompareToolErrorKeepsToolFailurePath(t *testing.T) {
+	t.Parallel()
+
+	db, workspace := setupPlannerExecutorDB(t)
+	toolStub := &plannerToolStub{errs: map[string]error{compareToolName: errors.New("invalid Mermaid2SF provider response")}}
+	executor := newTestPlannerExecutor(db, time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC), &plannerPolicyStub{}, &plannerApprovalStub{}, toolStub)
+
+	outcome, err := executor.Execute(context.Background(), workspace, readyPlan(workspace.ID,
+		ToolSequenceStep{Sequence: 1, ToolName: compareToolName},
+		ToolSequenceStep{Sequence: 2, ToolName: "sentinel"},
+	))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if outcome.DeferralReason != deferralReasonToolFailure {
+		t.Fatalf("DeferralReason = %q, want %q", outcome.DeferralReason, deferralReasonToolFailure)
+	}
+	if len(outcome.Executed) != 1 || outcome.Executed[0].Review != nil {
+		t.Fatalf("Executed = %+v, want one compare step without review", outcome.Executed)
+	}
+}
+
+func TestPlannerExecutor_ResumeFromApprovalStopsAtCompare(t *testing.T) {
+	t.Parallel()
+
+	db, workspace := setupPlannerExecutorDB(t)
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	toolStub := &plannerToolStub{results: map[string]json.RawMessage{compareToolName: json.RawMessage(compareEqualRaw)}}
+	executor := newTestPlannerExecutor(db, now, &plannerPolicyStub{}, &plannerApprovalStub{requestID: "apr-1"}, toolStub)
+
+	if _, err := executor.Execute(context.Background(), workspace, readyPlan(workspace.ID,
+		ToolSequenceStep{Sequence: 1, ToolName: "tool-1", RequiresApproval: true},
+		ToolSequenceStep{Sequence: 2, ToolName: compareToolName},
+		ToolSequenceStep{Sequence: 3, ToolName: "sentinel"},
+	)); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	outcome, err := executor.ResumeFromApproval(context.Background(), ApprovalDecision{
+		CognitiveWorkspaceID: workspace.ID,
+		ApprovalID:           "apr-1",
+		Approved:             true,
+		DecidedAt:            now.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("ResumeFromApproval() error = %v", err)
+	}
+	if outcome.DeferralReason != deferralReasonFlowReview || len(toolStub.calls) != 2 {
+		t.Fatalf("outcome = %+v, calls = %d; want flow review stop after 2 calls", outcome, len(toolStub.calls))
+	}
+}

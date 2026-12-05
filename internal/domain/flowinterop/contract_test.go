@@ -1,6 +1,7 @@
 package flowinterop
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -126,7 +127,6 @@ func TestFidelityReport_PartialCanExposeBoundary(t *testing.T) {
 	}
 }
 
-
 func TestRequestValidate_CompareRequiresSecondArtifact(t *testing.T) {
 	request := Request{
 		ContractVersion: ContractVersion,
@@ -224,3 +224,115 @@ func TestAgentSurface_SeparatesInvocationFromResultTrust(t *testing.T) {
 		t.Fatalf("unsupported disposition = %q, want abstain", got)
 	}
 }
+
+func compareResultJSON(t *testing.T, mutate func(map[string]any)) json.RawMessage {
+	t.Helper()
+	result := map[string]any{
+		"contract_version": ContractVersion,
+		"operation":        string(OperationCompare),
+		"status":           string(ResultSucceeded),
+		"fidelity": map[string]any{
+			"contract_version": ContractVersion,
+			"level":            string(FidelityGuaranteed),
+			"flow_family":      string(FlowFamilyRecordTriggeredAfterSave),
+			"verification_scopes": []string{
+				string(VerificationSemanticRoundTrip),
+				string(VerificationCanonicalOrgDryRun),
+			},
+		},
+		"diff": map[string]any{"equal": true, "changes": []any{}},
+	}
+	if mutate != nil {
+		mutate(result)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal compare result: %v", err)
+	}
+	return raw
+}
+
+func setFidelityLevel(level FidelityLevel) func(map[string]any) {
+	return func(result map[string]any) {
+		fidelity := result["fidelity"].(map[string]any)
+		fidelity["level"] = string(level)
+		delete(fidelity, "verification_scopes")
+	}
+}
+
+func TestEvaluateCompareResult_NeverReturnsUse(t *testing.T) {
+	oneChange := map[string]any{"equal": false, "changes": []any{
+		map[string]any{"path": "$.label", "kind": "changed", "before": "A", "after": "B"},
+	}}
+	cases := []struct {
+		name        string
+		raw         json.RawMessage
+		disposition AgentDisposition
+		reason      string
+		equal       *bool
+		changes     int
+	}{
+		{"not json", json.RawMessage(`{`), AgentAbstain, CompareReasonUndecodable, nil, 0},
+		{"wrong operation", compareResultJSON(t, func(r map[string]any) { r["operation"] = string(OperationValidate) }), AgentAbstain, CompareReasonUndecodable, nil, 0},
+		{"unknown status", compareResultJSON(t, func(r map[string]any) { r["status"] = "pending" }), AgentAbstain, CompareReasonUndecodable, nil, 0},
+		{"rejected with equal diff", compareResultJSON(t, func(r map[string]any) { r["status"] = string(ResultRejected) }), AgentAbstain, CompareReasonRejected, nil, 0},
+		{"unsupported status", compareResultJSON(t, func(r map[string]any) { r["status"] = string(ResultUnsupported) }), AgentAbstain, CompareReasonUnsupported, nil, 0},
+		{"unsupported fidelity", compareResultJSON(t, setFidelityLevel(FidelityUnsupported)), AgentAbstain, CompareReasonUnsupported, nil, 0},
+		{"succeeded without diff", compareResultJSON(t, func(r map[string]any) { delete(r, "diff") }), AgentAbstain, CompareReasonNoDiff, nil, 0},
+		{"inconsistent diff", compareResultJSON(t, func(r map[string]any) {
+			r["diff"] = map[string]any{"equal": true, "changes": oneChange["changes"]}
+		}), AgentAbstain, CompareReasonInvalidDiff, nil, 0},
+		{"partial fidelity", compareResultJSON(t, setFidelityLevel(FidelityPartial)), AgentReviewOnly, CompareReasonPartial, boolPtr(true), 0},
+		{"optimistic v1 verdict", compareResultJSON(t, nil), AgentReviewOnly, CompareReasonUnverified, boolPtr(true), 0},
+		{"one change", compareResultJSON(t, func(r map[string]any) { r["diff"] = oneChange }), AgentReviewOnly, CompareReasonUnverified, boolPtr(false), 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			review := EvaluateCompareResult(tc.raw)
+			if review.Disposition == AgentUse {
+				t.Fatal("compare result must never be used without review under contract v1")
+			}
+			if review.Disposition != tc.disposition || review.Reason != tc.reason {
+				t.Fatalf("review = %+v, want %s / %q", review, tc.disposition, tc.reason)
+			}
+			if review.FidelityStatus != CompareFidelityUnverified {
+				t.Fatalf("fidelity_status = %q, want %q", review.FidelityStatus, CompareFidelityUnverified)
+			}
+			assertCompareSummary(t, review, tc.equal, tc.changes)
+		})
+	}
+}
+
+func assertCompareSummary(t *testing.T, review CompareReview, equal *bool, changes int) {
+	t.Helper()
+	if equal == nil {
+		if review.NormalizedEqual != nil || review.ChangeCount != nil {
+			t.Fatalf("abstain review must not carry a comparison summary: %+v", review)
+		}
+		return
+	}
+	if review.NormalizedEqual == nil || *review.NormalizedEqual != *equal {
+		t.Fatalf("normalized_equal = %v, want %v", review.NormalizedEqual, *equal)
+	}
+	if review.ChangeCount == nil || *review.ChangeCount != changes {
+		t.Fatalf("change_count = %v, want %d", review.ChangeCount, changes)
+	}
+}
+
+func TestEvaluateCompareResult_AbstainJSONHasNoEquality(t *testing.T) {
+	raw, err := json.Marshal(EvaluateCompareResult(compareResultJSON(t, func(r map[string]any) {
+		r["status"] = string(ResultRejected)
+	})))
+	if err != nil {
+		t.Fatalf("marshal review: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal review: %v", err)
+	}
+	if _, ok := fields["normalized_equal"]; ok {
+		t.Fatalf("abstain review JSON must omit normalized_equal: %s", raw)
+	}
+}
+
+func boolPtr(value bool) *bool { return &value }

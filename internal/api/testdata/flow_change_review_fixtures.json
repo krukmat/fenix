@@ -1,0 +1,255 @@
+{
+  "description": "Synthetic Salesforce Flow fixtures for FLOW-REVIEW-001. recorded_results are raw Mermaid2SF responses captured from the pinned provider revision.",
+  "provider_revision": "34d94c9d476ba2d153ade4a74b1c099cd4bbc2eb",
+  "artifact_name": "Case_Urgent_Routing",
+  "artifacts": {
+    "baseline_xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Flow xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <decisions>\n        <name>Route_Urgent_Case</name>\n        <label>Route Urgent Case</label>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <defaultConnectorLabel>Default Outcome</defaultConnectorLabel>\n        <rules>\n            <name>Urgent</name>\n            <conditionLogic>and</conditionLogic>\n            <conditions>\n                <leftValueReference>$Record.Priority</leftValueReference>\n                <operator>EqualTo</operator>\n                <rightValue>\n                    <stringValue>High</stringValue>\n                </rightValue>\n            </conditions>\n            <connector>\n                <targetReference>Assign_Urgent_Queue</targetReference>\n            </connector>\n            <label>Urgent</label>\n        </rules>\n    </decisions>\n    <label>Case Urgent Routing</label>\n    <processType>AutoLaunchedFlow</processType>\n    <recordUpdates>\n        <name>Assign_Urgent_Queue</name>\n        <label>Assign Urgent Queue</label>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <inputAssignments>\n            <field>Status</field>\n            <value>\n                <stringValue>Escalated</stringValue>\n            </value>\n        </inputAssignments>\n        <filterLogic>and</filterLogic>\n        <filters>\n            <field>Id</field>\n            <operator>EqualTo</operator>\n            <value>\n                <elementReference>$Record.Id</elementReference>\n            </value>\n        </filters>\n        <object>Case</object>\n    </recordUpdates>\n    <start>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <connector>\n            <targetReference>Route_Urgent_Case</targetReference>\n        </connector>\n        <object>Case</object>\n        <recordTriggerType>CreateAndUpdate</recordTriggerType>\n        <triggerType>RecordAfterSave</triggerType>\n    </start>\n    <status>Active</status>\n</Flow>\n",
+    "equivalent_mmd": "flowchart LR\n  Assign_Urgent_Queue[UPDATE: Assign Urgent Queue\\nobject: Case\\nfilterLogic: and\\nfilter: Id = ref:$Record.Id\\nfield: Status = Escalated\\nlayout: pos: 400,300]\n  Start([START: Start\\nflow: record-triggered\\napi-version: 62.0\\nstatus: active\\nobject: Case\\ntrigger: after-save\\nrecord-trigger: create-and-update\\nlayout: pos: 10,10])\n\n  Route_Urgent_Case{DECISION: Route Urgent Case\\nlayout: pos: 200,150}\n  End([END: End])\n\n  Route_Urgent_Case -->|Default Outcome default| End\n  Start --> Route_Urgent_Case\n  Assign_Urgent_Queue --> End\n  Route_Urgent_Case -->|Urgent if ref:$Record.Priority = High| Assign_Urgent_Queue\n",
+    "changed_mmd": "flowchart LR\n  Assign_Urgent_Queue[UPDATE: Assign Urgent Queue\\nobject: Case\\nfilterLogic: and\\nfilter: Id = ref:$Record.Id\\nfield: Status = Escalated\\nlayout: pos: 400,300]\n  Start([START: Start\\nflow: record-triggered\\napi-version: 62.0\\nstatus: active\\nobject: Case\\ntrigger: after-save\\nrecord-trigger: create-and-update\\nlayout: pos: 10,10])\n\n  Route_Urgent_Case{DECISION: Route Urgent Case\\nlayout: pos: 200,150}\n  End([END: End])\n\n  Route_Urgent_Case -->|Default Outcome default| End\n  Start --> Route_Urgent_Case\n  Assign_Urgent_Queue --> End\n  Route_Urgent_Case -->|Urgent if ref:$Record.Priority = Critical| Assign_Urgent_Queue\n",
+    "unsupported_xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Flow xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <decisions>\n        <name>Route_Urgent_Case</name>\n        <label>Route Urgent Case</label>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <defaultConnectorLabel>Default Outcome</defaultConnectorLabel>\n        <rules>\n            <name>Urgent</name>\n            <conditionLogic>and</conditionLogic>\n            <conditions>\n                <leftValueReference>$Record.Priority</leftValueReference>\n                <operator>EqualTo</operator>\n                <rightValue>\n                    <stringValue>High</stringValue>\n                </rightValue>\n            </conditions>\n            <connector>\n                <targetReference>Assign_Urgent_Queue</targetReference>\n            </connector>\n            <label>Urgent</label>\n        </rules>\n    </decisions>\n    <formulas>\n        <name>Days_Open</name>\n        <dataType>Number</dataType>\n        <expression>TODAY() - DATEVALUE({!$Record.CreatedDate})</expression>\n        <scale>0</scale>\n    </formulas>\n    <label>Case Urgent Routing</label>\n    <processType>AutoLaunchedFlow</processType>\n    <recordUpdates>\n        <name>Assign_Urgent_Queue</name>\n        <label>Assign Urgent Queue</label>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <inputAssignments>\n            <field>Status</field>\n            <value>\n                <stringValue>Escalated</stringValue>\n            </value>\n        </inputAssignments>\n        <filterLogic>and</filterLogic>\n        <filters>\n            <field>Id</field>\n            <operator>EqualTo</operator>\n            <value>\n                <elementReference>$Record.Id</elementReference>\n            </value>\n        </filters>\n        <object>Case</object>\n    </recordUpdates>\n    <start>\n        <locationX>0</locationX>\n        <locationY>0</locationY>\n        <connector>\n            <targetReference>Route_Urgent_Case</targetReference>\n        </connector>\n        <object>Case</object>\n        <recordTriggerType>CreateAndUpdate</recordTriggerType>\n        <triggerType>RecordAfterSave</triggerType>\n    </start>\n    <status>Active</status>\n</Flow>\n",
+    "invalid_mmd": "flowchart TD\n  Start([START: Start\\nflow: record-triggered\n  Start -->|unterminated --> \n  ((( broken\n"
+  },
+  "recorded_results": {
+    "equivalent": {
+      "contract_version": "1",
+      "operation": "salesforce.flow.compare",
+      "status": "succeeded",
+      "artifacts": [],
+      "fidelity": {
+        "contract_version": "1",
+        "level": "guaranteed",
+        "flow_family": "record_triggered_after_save",
+        "supported_features": [
+          "flowir_v2"
+        ],
+        "unsupported_features": [],
+        "warnings": [],
+        "verification_scopes": [
+          "semantic_roundtrip",
+          "canonical_fixture_org_dry_run"
+        ]
+      },
+      "semantic_metadata": {
+        "flow_family": "record_triggered_after_save",
+        "flow_api_name": "Case_Urgent_Routing",
+        "api_version": "62.0"
+      },
+      "diagnostics": [],
+      "provider_reference": "c0532272-236e-452c-9bfb-32d9b5de7cd7",
+      "diff": {
+        "equal": true,
+        "changes": []
+      }
+    },
+    "routing_change": {
+      "contract_version": "1",
+      "operation": "salesforce.flow.compare",
+      "status": "succeeded",
+      "artifacts": [],
+      "fidelity": {
+        "contract_version": "1",
+        "level": "guaranteed",
+        "flow_family": "record_triggered_after_save",
+        "supported_features": [
+          "flowir_v2"
+        ],
+        "unsupported_features": [],
+        "warnings": [],
+        "verification_scopes": [
+          "semantic_roundtrip",
+          "canonical_fixture_org_dry_run"
+        ]
+      },
+      "semantic_metadata": {
+        "flow_family": "record_triggered_after_save",
+        "flow_api_name": "Case_Urgent_Routing",
+        "api_version": "62.0"
+      },
+      "diagnostics": [],
+      "provider_reference": "b50beef3-8c81-4f85-8383-8f8ecf7f4993",
+      "diff": {
+        "equal": false,
+        "changes": [
+          {
+            "path": "$.elements[1].outcomes[1].conditions[0].right.value",
+            "kind": "changed",
+            "before": "High",
+            "after": "Critical"
+          }
+        ]
+      }
+    },
+    "dropped_feature": {
+      "contract_version": "1",
+      "operation": "salesforce.flow.compare",
+      "status": "succeeded",
+      "artifacts": [],
+      "fidelity": {
+        "contract_version": "1",
+        "level": "guaranteed",
+        "flow_family": "record_triggered_after_save",
+        "supported_features": [
+          "flowir_v2"
+        ],
+        "unsupported_features": [],
+        "warnings": [],
+        "verification_scopes": [
+          "semantic_roundtrip",
+          "canonical_fixture_org_dry_run"
+        ]
+      },
+      "semantic_metadata": {
+        "flow_family": "record_triggered_after_save",
+        "flow_api_name": "Case_Urgent_Routing",
+        "api_version": "62.0"
+      },
+      "diagnostics": [],
+      "provider_reference": "843ec99a-26c6-47fc-8d4c-51bb20a91f2f",
+      "diff": {
+        "equal": true,
+        "changes": []
+      }
+    },
+    "semantic_rejection": {
+      "contract_version": "1",
+      "operation": "salesforce.flow.compare",
+      "status": "rejected",
+      "artifacts": [],
+      "fidelity": {
+        "contract_version": "1",
+        "level": "partial",
+        "flow_family": "record_triggered_after_save",
+        "supported_features": [
+          "flowir_v2"
+        ],
+        "unsupported_features": [],
+        "warnings": [],
+        "verification_scopes": []
+      },
+      "semantic_metadata": {
+        "flow_family": "record_triggered_after_save",
+        "flow_api_name": "Case_Urgent_Routing",
+        "api_version": "62.0"
+      },
+      "diagnostics": [
+        {
+          "code": "SCHEMA_VALIDATION",
+          "severity": "error",
+          "stage": "validate",
+          "message": "Value too short at /startElement: minimum length is 1 characters",
+          "recoverable": false
+        },
+        {
+          "code": "SCHEMA_VALIDATION",
+          "severity": "error",
+          "stage": "validate",
+          "message": "Array too short at /elements: minimum 1 items required",
+          "recoverable": false
+        }
+      ],
+      "provider_reference": "3ad16ea3-b2f1-47b1-a9c2-82f8c1053bd8",
+      "diff": {
+        "equal": false,
+        "changes": [
+          {
+            "path": "$.apiVersion",
+            "kind": "changed",
+            "before": "62.0",
+            "after": "67.0"
+          },
+          {
+            "path": "$.elements[0]",
+            "kind": "removed",
+            "before": {
+              "fields": {
+                "Status": {
+                  "kind": "string",
+                  "value": "Escalated"
+                }
+              },
+              "filterLogic": "and",
+              "filters": [
+                {
+                  "field": "Id",
+                  "operator": "EqualTo",
+                  "value": {
+                    "kind": "reference",
+                    "name": "$Record.Id"
+                  }
+                }
+              ],
+              "id": "Assign_Urgent_Queue",
+              "label": "Assign Urgent Queue",
+              "next": "__TERMINAL__",
+              "object": "Case",
+              "type": "RecordUpdate"
+            }
+          },
+          {
+            "path": "$.elements[1]",
+            "kind": "removed",
+            "before": {
+              "id": "Route_Urgent_Case",
+              "label": "Route Urgent Case",
+              "outcomes": [
+                {
+                  "conditions": [],
+                  "isDefault": true,
+                  "name": "Default Outcome",
+                  "next": "__TERMINAL__"
+                },
+                {
+                  "conditionLogic": "and",
+                  "conditions": [
+                    {
+                      "left": {
+                        "kind": "reference",
+                        "name": "$Record.Priority"
+                      },
+                      "operator": "EqualTo",
+                      "right": {
+                        "kind": "string",
+                        "value": "High"
+                      }
+                    }
+                  ],
+                  "isDefault": false,
+                  "name": "Urgent",
+                  "next": "Assign_Urgent_Queue"
+                }
+              ],
+              "type": "Decision"
+            }
+          },
+          {
+            "path": "$.flowKind",
+            "kind": "changed",
+            "before": "RecordTriggered",
+            "after": "Autolaunched"
+          },
+          {
+            "path": "$.startNext",
+            "kind": "removed",
+            "before": "Route_Urgent_Case"
+          },
+          {
+            "path": "$.status",
+            "kind": "changed",
+            "before": "Active",
+            "after": "Draft"
+          },
+          {
+            "path": "$.trigger",
+            "kind": "removed",
+            "before": {
+              "filters": [],
+              "object": "Case",
+              "recordTriggerType": "CreateAndUpdate",
+              "triggerType": "RecordAfterSave"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

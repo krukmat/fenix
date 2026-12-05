@@ -13,6 +13,7 @@ import (
 
 	"github.com/matiasleandrokruk/fenix/internal/api/ctxkeys"
 	"github.com/matiasleandrokruk/fenix/internal/domain/audit"
+	"github.com/matiasleandrokruk/fenix/internal/domain/flowinterop"
 	"github.com/matiasleandrokruk/fenix/internal/domain/policy"
 	"github.com/matiasleandrokruk/fenix/internal/domain/tool"
 	"github.com/matiasleandrokruk/fenix/pkg/uuid"
@@ -28,6 +29,8 @@ const (
 	deferralReasonToolFailure     = "tool_failure"
 	deferralReasonApprovalPending = "awaiting_approval"
 	deferralReasonApprovalDenied  = "approval_rejected"
+	deferralReasonFlowReview      = "flow_review_required"
+	deferralReasonFlowAbstained   = "flow_abstained"
 )
 
 var (
@@ -54,8 +57,10 @@ type ExecutedStep struct {
 	Step           ToolSequenceStep `json:"step"`
 	IdempotencyKey string           `json:"idempotency_key"`
 	Result         json.RawMessage  `json:"result,omitempty"`
-	Error          string           `json:"error,omitempty"`
-	ExecutedAt     time.Time        `json:"executed_at"`
+	// Review is set only for a successful salesforce.flow.compare step.
+	Review     *flowinterop.CompareReview `json:"review,omitempty"`
+	Error      string                     `json:"error,omitempty"`
+	ExecutedAt time.Time                  `json:"executed_at"`
 }
 
 type PendingStep struct {
@@ -304,6 +309,9 @@ func (e *PlannerExecutor) processStep(
 	if execErr != nil {
 		return e.finishToolFailure(ctx, workspace, proposal, step, executedStep, outcome)
 	}
+	if executedStep.Review != nil {
+		return e.finishFlowReview(ctx, workspace, proposal, step, *executedStep.Review, outcome)
+	}
 	return nil, nil
 }
 
@@ -353,6 +361,9 @@ func (e *PlannerExecutor) executeStep(
 	if toolErr != nil {
 		result.Error = toolErr.Error()
 		execErr = fmt.Errorf("planner tool execute %s: %w", step.ToolName, toolErr)
+	} else if step.ToolName == string(flowinterop.OperationCompare) {
+		review := flowinterop.EvaluateCompareResult(raw)
+		result.Review = &review
 	}
 	if appendErr := e.appendObservation(ctx, workspace.ID, proposal.ProposalID, result); appendErr != nil {
 		return result, appendErr
@@ -458,6 +469,41 @@ func (e *PlannerExecutor) finishToolFailure(
 		"planner.execution.failed",
 		audit.OutcomeError,
 		map[string]any{"error": failed.Error},
+	)
+}
+
+// finishFlowReview stops the plan after a compare step. Contract v1 never lets
+// a compare result drive later steps without a person looking at it.
+func (e *PlannerExecutor) finishFlowReview(
+	ctx context.Context,
+	workspace CognitiveWorkspace,
+	proposal CollaborativePlanProposal,
+	step ToolSequenceStep,
+	review flowinterop.CompareReview,
+	outcome *ExecutionOutcome,
+) (*ExecutionOutcome, error) {
+	reason := deferralReasonFlowReview
+	message := "flow comparison needs a person to review it; execution stopped"
+	action := "planner.execution.flow_review_required"
+	auditOutcome := audit.OutcomeSuccess
+	if review.Disposition == flowinterop.AgentAbstain {
+		reason = deferralReasonFlowAbstained
+		message = "flow comparison cannot be trusted; execution stopped"
+		action = "planner.execution.flow_abstained"
+		auditOutcome = audit.OutcomeDenied
+	}
+	return e.finishStoppedExecution(
+		ctx,
+		workspace,
+		proposal,
+		step,
+		outcome,
+		reason,
+		EventTypeRisk,
+		message,
+		action,
+		auditOutcome,
+		map[string]any{"review": review},
 	)
 }
 
@@ -573,6 +619,9 @@ func (e *PlannerExecutor) appendObservation(
 	}
 	if len(step.Result) > 0 {
 		payload["result"] = json.RawMessage(step.Result)
+	}
+	if step.Review != nil {
+		payload["review"] = step.Review
 	}
 	return e.appendTimelineEvent(ctx, cognitiveWorkspaceID, EventTypeObservation, payload)
 }

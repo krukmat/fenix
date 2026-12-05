@@ -106,6 +106,20 @@ Main proof file:
 
 `internal/api/integration_runtime_w6_test.go`
 
+## Flow change review
+
+A plan can compare a Salesforce Flow (XML) with a proposed version (Mermaid) through `salesforce.flow.compare`. Fenix never acts on the comparison by itself:
+
+| Compare result | Fenix label | Plan stops with |
+|---|---|---|
+| succeeded, with a valid diff | `review_only`: a person must look | `flow_review_required` |
+| rejected, unsupported, no diff or a bad diff | `abstain`: do not trust it | `flow_abstained` |
+| provider error or self-contradicting answer | no label | `tool_failure` (unchanged) |
+
+Why a person must always look: Mermaid2SF `34d94c9d` reports `guaranteed` fidelity whenever the Flow type is known. It can say the two converted versions are equal, but not that nothing was lost from the original files. A test shows this: an XML file with an extra `<formulas>` block still comes back as "equal, guaranteed". So `normalized_equal` only means the converted snapshots match, and `fidelity_status` is always `unverified`.
+
+Proof file: `internal/api/integration_flow_change_review_test.go`, with synthetic Flows and recorded provider answers in `internal/api/testdata/flow_change_review_fixtures.json`.
+
 ## Validation boundary
 
 The technical integration is closed according to the W0-W6 scope, but this is not being represented as a fresh fully-green production validation:
