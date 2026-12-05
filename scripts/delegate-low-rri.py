@@ -280,7 +280,8 @@ def ensure_model_available(host, model, timeout):
 
 def build_replacement_payload(model, packet, num_ctx, num_predict, temperature, think):
     system_prompt = (
-        "You are a sandboxed local delegation model for fenix Low-RRI tasks.\n"
+        "You are a local model that proposes small code changes in the fenix repo, "
+        "a personal prototype. You cannot run anything.\n"
         "Return ONLY tagged text in this exact shape:\n"
         "STATUS: PATCH\n"
         "SUMMARY: short summary\n"
@@ -312,7 +313,8 @@ def build_replacement_payload(model, packet, num_ctx, num_predict, temperature, 
 
 def build_payload(model, packet, num_ctx, num_predict, temperature, think):
     system_prompt = (
-        "You are a sandboxed local delegation model for fenix Low-RRI tasks.\n"
+        "You are a local model that proposes small code changes in the fenix repo, "
+        "a personal prototype. You cannot run anything.\n"
         "Return ONLY tagged text in this exact shape:\n"
         "STATUS: PATCH\n"
         "SUMMARY: short summary\n"

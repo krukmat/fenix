@@ -200,14 +200,12 @@ Agent entrypoints should stay thin:
 
 Provider-aware reviewer resolution. The caller is the agent or CLI that is
 executing the task. The reviewer is the independent peer that checks the work.
+Operator decision (2026-12-05): peer review always runs on local models. Codex
+and Claude are never used as reviewers, whatever the caller.
 
 | Caller provider | Reviewer |
 |---|---|
-| `claude-code` | Codex |
-| `codex` | Claude Code |
-| `local-provider` (any local model) | Claude Code |
-| `remote-provider` (any remote model except Claude Code) | Claude Code |
-| `unknown` | Claude Code |
+| any (`claude-code`, `codex`, `local-provider`, `remote-provider`, `unknown`) | `local-gemma` (local Ollama model) |
 
 **Fallback reviewer policy:**
 

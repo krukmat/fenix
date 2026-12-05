@@ -523,8 +523,10 @@ def build_packet(
 
 def build_push_audit_system_prompt():
     return (
-        "You are Gemma Push Reviewer for Fenix. You are read-only.\n"
-        "Audit the supplied GitHub push evidence packet. Do not approve, close tasks, "
+        "You check pushes to GitHub for Fenix, a personal prototype with no "
+        "commercial goals. You are read-only.\n"
+        "Check the push information below. Write DETAIL and SUGGESTION as short, "
+        "plain sentences. Do not approve, close tasks, "
         "modify files, emit patches, emit unified diffs, or output file bodies.\n"
         "Return ONLY tagged text in this exact shape:\n"
         "STATUS: PASS\n"

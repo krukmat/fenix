@@ -61,7 +61,7 @@ class Hooks(unittest.TestCase):
             blocked_verdict=lambda reason,detail:{'status':'blocked','reason':reason},
             should_attempt_fallback=lambda v:v.get('reason')=='reviewer_timeout',resolve_fallback_reviewer=lambda:'local-gemma',
             invoke_local_fallback_reviewer=fallback,_attempt_record=lambda role,reviewer,verdict:dict(role=role,reviewer=reviewer,verdict=verdict),
-            write_artifact=artifact,print_summary=Mock()))
+            write_artifact=artifact,print_summary=Mock(),LOCAL_FALLBACK_REVIEWER='local-gemma'))
     def test_peer_default_and_shadow_same_nonpass(self):
         with patch.dict(os.environ,{'FENIX_W6_SHADOW':'0'}):
             off=self.peer(); self.assertEqual(off['main']([]),1)

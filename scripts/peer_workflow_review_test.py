@@ -38,15 +38,18 @@ def _verdict_json(status="pass", summary="ok", findings=None):
 
 
 class ReviewerResolutionTest(unittest.TestCase):
-    def test_claude_code_resolves_to_codex(self):
-        self.assertEqual(_mod.resolve_reviewer("claude-code"), "codex")
+    def test_every_caller_resolves_to_local_reviewer(self):
+        # Operator decision: reviews always run on local models,
+        # never on Codex or Claude.
+        for kind in ("claude-code", "codex", "local-provider", "remote-provider", "unknown", "bogus"):
+            self.assertEqual(_mod.resolve_reviewer(kind), "local-gemma")
 
-    def test_codex_resolves_to_claude(self):
-        self.assertEqual(_mod.resolve_reviewer("codex"), "claude")
-
-    def test_local_remote_unknown_default_to_claude(self):
-        for kind in ("local-provider", "remote-provider", "unknown", "bogus"):
-            self.assertEqual(_mod.resolve_reviewer(kind), "claude")
+    def test_local_reviewer_dispatch_skips_cli_resolution(self):
+        with patch.object(_mod, "invoke_local_fallback_reviewer", return_value=_verdict_json("pass")) as local, \
+             patch.object(_mod, "resolve_reviewer_executable") as cli:
+            self.assertEqual(_mod.invoke_reviewer("local-gemma", "task-readiness", {}, None, 5), _verdict_json("pass"))
+        local.assert_called_once_with("task-readiness", {}, 5)
+        cli.assert_not_called()
 
     def test_normalize_prefers_valid_kind(self):
         self.assertEqual(_mod.normalize_caller_kind("Codex"), "codex")
@@ -252,14 +255,12 @@ class PromptBuildingTest(unittest.TestCase):
             "task-readiness",
             {"task": "criticality: standard\ncriticality_basis: docs-only"},
         )
-        self.assertIn("explicitly assess the declared task `criticality` label", prompt)
-        self.assertIn("record that dispute as a reviewer finding", prompt)
+        self.assertIn("Say whether you agree", prompt)
+        self.assertIn("add a finding that says why", prompt)
 
     def test_post_code_review_prompt_does_not_include_criticality_concurrence_instruction(self):
         prompt = _mod.build_prompt("post-code-review", {"diff": "diff --git a b"})
-        self.assertNotIn(
-            "explicitly assess the declared task `criticality` label", prompt
-        )
+        self.assertNotIn("Say whether you agree", prompt)
 
 
 class LocalPromptCompactionTest(unittest.TestCase):
@@ -434,9 +435,9 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             argv = self._args("task-readiness", d)
             with patch.object(
-                _mod.subprocess,
-                "run",
-                return_value=_completed(stdout=_verdict_json("pass")),
+                _mod,
+                "invoke_local_fallback_reviewer",
+                return_value=_verdict_json("pass"),
             ):
                 self.assertEqual(_mod.main(argv), 0)
 
@@ -444,16 +445,16 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             argv = self._args("task-readiness", d)
             with patch.object(
-                _mod.subprocess,
-                "run",
-                return_value=_completed(stdout=_verdict_json("needs_changes")),
+                _mod,
+                "invoke_local_fallback_reviewer",
+                return_value=_verdict_json("needs_changes"),
             ):
                 self.assertEqual(_mod.main(argv), 1)
 
     def test_unavailable_cli_writes_blocked_and_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as d:
             argv = self._args("task-readiness", d)
-            exc = _mod.ReviewerUnavailable("reviewer CLI not found: codex")
+            exc = _mod.ReviewerUnavailable("reviewer CLI not found: claude")
             with patch.object(_mod, "invoke_reviewer", side_effect=exc), \
                  patch.object(
                      _mod,
@@ -470,16 +471,16 @@ class MainTest(unittest.TestCase):
             self.assertEqual(data["verdict"]["status"], "blocked")
             self.assertEqual(data["verdict"]["reason"], "reviewer_unavailable")
             self.assertEqual(data["reviewer"], "local-gemma")
-            self.assertEqual(data["attempts"][0]["reviewer"], "codex")
+            self.assertEqual(data["attempts"][0]["reviewer"], "local-gemma")
             self.assertEqual(data["attempts"][1]["reviewer"], "local-gemma")
 
     def test_invalid_json_writes_blocked_and_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as d:
             argv = self._args("task-readiness", d)
             with patch.object(
-                _mod.subprocess,
-                "run",
-                return_value=_completed(stdout="garbage not json"),
+                _mod,
+                "invoke_local_fallback_reviewer",
+                return_value="garbage not json",
             ):
                 self.assertEqual(_mod.main(argv), 1)
             artifacts = os.listdir(os.path.join(d, "artifacts"))
@@ -530,9 +531,9 @@ class MainTest(unittest.TestCase):
             argv = self._args("post-code-review", d, extra=["--base", "main"])
             with patch.object(_mod, "read_diff", return_value="diff --git ..."):
                 with patch.object(
-                    _mod.subprocess,
-                    "run",
-                    return_value=_completed(stdout="No findings detected.\n"),
+                    _mod,
+                    "invoke_local_fallback_reviewer",
+                    return_value=_verdict_json("pass"),
                 ):
                     self.assertEqual(_mod.main(argv), 0)
 
@@ -541,9 +542,9 @@ class MainTest(unittest.TestCase):
             argv = self._args("post-code-review", d, extra=["--base", "main"])
             with patch.object(_mod, "read_diff", return_value="diff --git ..."), \
                  patch.object(
-                     _mod.subprocess,
-                     "run",
-                     return_value=_completed(stdout="No findings detected.\n"),
+                     _mod,
+                     "invoke_local_fallback_reviewer",
+                     return_value=_verdict_json("pass"),
                  ), \
                  patch.object(_mod, "invoke_advisory_qwen_reviewer") as advisory:
                 self.assertEqual(_mod.main(argv), 0)
@@ -570,9 +571,9 @@ class MainTest(unittest.TestCase):
             }
             with patch.object(_mod, "read_diff", return_value="diff --git ..."), \
                  patch.object(
-                     _mod.subprocess,
-                     "run",
-                     return_value=_completed(stdout="No findings detected.\n"),
+                     _mod,
+                     "invoke_local_fallback_reviewer",
+                     return_value=_verdict_json("pass"),
                  ), \
                  patch.object(
                      _mod,

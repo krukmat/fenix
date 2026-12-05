@@ -10,11 +10,10 @@ independent peer review of a task, in one of two modes:
 Reviewer resolution follows the Phase F contract
 (docs/playbooks/AGENT_WORKFLOW_GUIDE.md#peer-review):
 
-    claude-code      -> codex
-    codex            -> claude
-    local-provider   -> claude
-    remote-provider  -> claude
-    unknown          -> claude
+    every caller kind -> local-gemma (local model via Ollama)
+
+Operator decision (2026-12-05): peer review always runs on local models.
+Codex and Claude are never used as reviewers.
 
 The gate FAILS CLOSED: it exits 0 only for a `pass` verdict. Any other verdict,
 an invalid/unparseable verdict, an unavailable/unauthenticated peer CLI, or a
@@ -74,21 +73,24 @@ REVIEWER_ENV_VARS = {
 }
 
 REVIEW_INSTRUCTIONS = (
-    "You are an independent peer reviewer. Do not modify any files. Review the "
-    "material below and reply with ONE JSON object and nothing else, matching:\n"
+    "You review work on a personal prototype. It has no customers and no "
+    "commercial goals, so judge it as a hobby project, not a product. "
+    "Do not change any files.\n"
+    "Check that the work is clear, consistent and does what the task says. "
+    "Write every finding as one short, plain sentence: what is wrong and the "
+    "smallest fix. Avoid jargon.\n"
+    "Reply with ONE JSON object and nothing else:\n"
     '  {"status": "pass|needs_changes|out_of_scope|blocked", '
-    '"summary": "<one line>", "findings": ["<finding>", ...]}\n'
-    "Use \"pass\" only if the work is ready. Use \"needs_changes\" for required "
-    "fixes, \"out_of_scope\" if the work exceeds the task contract, and "
-    "\"blocked\" if you cannot review."
+    '"summary": "<one plain sentence>", "findings": ["<finding>", ...]}\n'
+    "Statuses: \"pass\" = ready as it is. \"needs_changes\" = something must "
+    "be fixed first. \"out_of_scope\" = the work goes beyond the task. "
+    "\"blocked\" = you could not review it."
 )
 
 TASK_READINESS_CRITICALITY_INSTRUCTIONS = (
-    "For task-readiness review, explicitly assess the declared task "
-    "`criticality` label and `criticality_basis`. Concur when the declared "
-    "label is justified by the task materials. If the label or basis appears "
-    "incorrect or under-justified, record that dispute as a reviewer finding "
-    "for human resolution rather than silently relabeling the task."
+    "The task has a `criticality` label (critical or standard) and a reason "
+    "for it. Say whether you agree. If you disagree, add a finding that says "
+    "why. Do not change the label yourself."
 )
 
 
@@ -133,11 +135,9 @@ def normalize_caller_kind(kind, provider=None):
 def resolve_reviewer(kind):
     # type: (str) -> str
     """Resolve the independent reviewer for a caller kind (Phase F contract)."""
-    if kind == "claude-code":
-        return "codex"
-    if kind == "codex":
-        return "claude"
-    return "claude"
+    # Operator decision (2026-12-05): reviews always run on local models.
+    # Codex and Claude are never selected as reviewers.
+    return LOCAL_FALLBACK_REVIEWER
 
 
 def resolve_fallback_reviewer():
@@ -605,8 +605,7 @@ def compact_packet_for_local_review(mode, packet):
 def build_local_fallback_system_prompt():
     # type: () -> str
     return (
-        "You are an independent local backup peer reviewer. The primary reviewer "
-        "was already attempted and blocked. Do not modify any files. "
+        "You are a reviewer running on a local model. "
         + REVIEW_INSTRUCTIONS
     )
 
@@ -614,8 +613,8 @@ def build_local_fallback_system_prompt():
 def build_advisory_local_system_prompt():
     # type: () -> str
     return (
-        "You are an advisory local peer reviewer for a critical task. The "
-        "primary cross-agent reviewer has already run. Do not modify any files. "
+        "You are a second, advisory reviewer for a critical task. Your answer "
+        "is extra input and does not decide the result. "
         + REVIEW_INSTRUCTIONS
     )
 
@@ -728,6 +727,8 @@ def _run(cmd, timeout):
 def invoke_reviewer(reviewer, mode, packet, base, timeout):
     # type: (str, str, dict, Optional[str], int) -> str
     """Dispatch to the correct adapter and return raw reviewer stdout."""
+    if reviewer == LOCAL_FALLBACK_REVIEWER:
+        return invoke_local_fallback_reviewer(mode, packet, timeout)
     prompt = build_prompt(mode, packet)
     executable = resolve_reviewer_executable(reviewer)
     if reviewer == "claude":
@@ -1042,12 +1043,16 @@ def write_artifact(out_dir, mode, caller_kind, reviewer, packet, verdict, attemp
 def print_summary(artifact, reviewer, verdict):
     # type: (str, str, dict) -> None
     status = verdict.get("status", "unknown")
-    label = "PASS" if status == "pass" else "BLOCKED"
-    print("Peer review: %s -> %s" % (reviewer, label))
-    print("Status: %s" % status)
+    labels = {
+        "pass": "PASS - ready",
+        "needs_changes": "NEEDS CHANGES - fix the findings first",
+        "out_of_scope": "OUT OF SCOPE - the work goes beyond the task",
+        "blocked": "BLOCKED - the review could not run",
+    }
+    print("Review by %s: %s" % (reviewer, labels.get(status, status)))
     if verdict.get("summary"):
         print("Summary: %s" % verdict["summary"])
-    print("Artifact: %s" % artifact)
+    print("Full result: %s" % artifact)
 
 
 def _attempt_record(role, reviewer, verdict):

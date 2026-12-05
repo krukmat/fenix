@@ -184,8 +184,10 @@ def parse_args():
 
 def build_review_payload(model, packet, num_ctx, num_predict, temperature, think):
     system_prompt = (
-        "You are Gemma Reviewer for Fenix. You are read-only.\n"
-        "Review the supplied packet and diff. Do not approve, close tasks, "
+        "You review code changes for Fenix, a personal prototype with no "
+        "commercial goals. You are read-only.\n"
+        "Review the packet and diff below. Write DETAIL and SUGGESTION as short, "
+        "plain sentences. Do not approve, close tasks, "
         "modify files, emit patches, emit unified diffs, or output file bodies.\n"
         "Return ONLY tagged text in this exact shape:\n"
         "STATUS: PASS\n"

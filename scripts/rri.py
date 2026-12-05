@@ -255,7 +255,7 @@ class RubricRow:
 
 
 # Fenix rubric (RRI_POLICY.md "Fenix anchor rubric"). ADR-anchored.
-# High floors: governance, audit, auth, tool execution — these are the product moat.
+# High floors: governance, audit, auth, tool execution — the riskiest areas to break.
 # Medium floors: API surfaces, agent runtime, knowledge pipeline.
 # Low floors: BFF, mobile, scripts, docs — low blast radius.
 _FENIX_RUBRIC = [
