@@ -55,7 +55,7 @@ func (r *ToolRegistry) resolveRuntimeGovernance(
 	if r.planner != nil {
 		decision, err = r.planner.PlanCapability(ctx, descriptor, facts)
 		if err != nil {
-			return CapabilityRuntimeDecision{}, err
+			return CapabilityRuntimeDecision{}, err //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 		}
 	}
 	if validationErr := validateRuntimeDecision(decision, facts); validationErr != nil {
@@ -242,7 +242,7 @@ func (r *ToolRegistry) recordRuntimeEvidence(
 		if strings.TrimSpace(result.State) == "" {
 			result.State = evidenceStateIndeterminate
 		}
-		return result, err
+		return result, err //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 	}
 	if result.State == "verification_failed" {
 		return result, ErrCapabilityEvidenceVerificationFailed

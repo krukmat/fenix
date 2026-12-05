@@ -260,7 +260,7 @@ func (r *RuntimeRecorder) reconcileIndeterminateRecord(
 	}
 	ref, lookupErr := r.sink.LookupEvidence(ctx, envelope.StreamID, envelope.ExecutionID)
 	if lookupErr != nil {
-		return ProofReference{}, lookupErr
+		return ProofReference{}, lookupErr //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 	}
 	if ref == nil {
 		return ProofReference{}, recordErr

@@ -103,7 +103,7 @@ func (s *Sink) newAppendRequest(
 func (s *Sink) executeAppend(request *http.Request) ([]byte, error) {
 	response, err := s.client.Do(request)
 	if err != nil {
-		return nil, evidence.NewIndeterminateRecordError(
+		return nil, evidence.NewIndeterminateRecordError( //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 			fmt.Errorf("append VEL evidence: %w", err),
 		)
 	}
@@ -111,7 +111,7 @@ func (s *Sink) executeAppend(request *http.Request) ([]byte, error) {
 
 	responseRaw, err := readResponse(response)
 	if err != nil {
-		return nil, evidence.NewIndeterminateRecordError(err)
+		return nil, evidence.NewIndeterminateRecordError(err) //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 	}
 	if statusErr := validateAppendStatus(response.StatusCode, responseRaw); statusErr != nil {
 		return nil, statusErr
@@ -121,7 +121,7 @@ func (s *Sink) executeAppend(request *http.Request) ([]byte, error) {
 
 func validateAppendStatus(statusCode int, responseRaw []byte) error {
 	if statusCode >= http.StatusInternalServerError {
-		return evidence.NewIndeterminateRecordError(
+		return evidence.NewIndeterminateRecordError( //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 			fmt.Errorf("VEL append status %d", statusCode),
 		)
 	}

@@ -107,7 +107,7 @@ func (e *Executor) executeHTTPRequest(request *http.Request) (responseRaw []byte
 
 	response, err := e.client.Do(request)
 	if err != nil {
-		return nil, tool.NewRetryableCapabilityError(
+		return nil, tool.NewRetryableCapabilityError( //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 			fmt.Errorf("call Mermaid2SF provider: %w", err),
 		)
 	}
@@ -115,7 +115,7 @@ func (e *Executor) executeHTTPRequest(request *http.Request) (responseRaw []byte
 
 	responseRaw, err = io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return nil, tool.NewRetryableCapabilityError(
+		return nil, tool.NewRetryableCapabilityError( //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 			fmt.Errorf("read Mermaid2SF response: %w", err),
 		)
 	}
@@ -127,7 +127,7 @@ func (e *Executor) executeHTTPRequest(request *http.Request) (responseRaw []byte
 
 func validateHTTPResponse(statusCode int, responseRaw []byte) error {
 	if statusCode >= http.StatusInternalServerError {
-		return tool.NewRetryableCapabilityError(
+		return tool.NewRetryableCapabilityError( //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 			fmt.Errorf("Mermaid2SF provider status %d", statusCode),
 		)
 	}

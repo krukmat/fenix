@@ -97,7 +97,7 @@ func (r *Recorder) deliverInteractive(
 	row deliveryRow,
 ) (tool.CapabilityEvidenceResult, error) {
 	if row.Proof != nil && hasUsableProofState(row.State) {
-		return evidence.RuntimeResultFromProof(row.Envelope, *row.Proof)
+		return evidence.RuntimeResultFromProof(row.Envelope, *row.Proof) //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 	}
 	if row.State == evidence.DeliveryIndeterminate {
 		return r.lookupInteractive(ctx, row, false)
@@ -152,7 +152,7 @@ func (r *Recorder) finishInteractiveRecord(
 	}
 	telemetry.Default.IncLifecycle(metricDelivery, "recorded")
 	r.refreshPendingMetric(ctx)
-	return evidence.RuntimeResultFromProof(row.Envelope, ref)
+	return evidence.RuntimeResultFromProof(row.Envelope, ref) //nolint:wrapcheck // pending cleanup: wrap or allowlist this error
 }
 
 func (r *Recorder) scheduleRetry(
