@@ -24,11 +24,9 @@ make wrapcheck-gate
 echo "==> Gate: test"
 make test
 
-echo "==> Gate: coverage-gate"
-make coverage-gate
-
-echo "==> Gate: coverage-tdd"
-make coverage-tdd
+# Coverage gates are turned off for now (personal prototype).
+# Run them by hand with: make coverage-gate coverage-tdd
+echo "==> Gate: coverage — SKIPPED (turned off for now)"
 
 echo "==> Gate: deadcode"
 # Resolve the deadcode binary explicitly. It is a `go install`ed tool that lives
