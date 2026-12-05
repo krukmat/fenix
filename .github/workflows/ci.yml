@@ -13,11 +13,8 @@ concurrency:
 # - workflow_dispatch remains available for explicit checkpoints.
 # - During future active implementation waves this can be paused temporarily
 #   and restored for closure validation.
+# Runs only when started by hand (Actions tab or `gh workflow run ci`).
 on:
-  push:
-  pull_request:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
 
 jobs:
