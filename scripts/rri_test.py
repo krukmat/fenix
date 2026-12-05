@@ -110,10 +110,18 @@ class AnchorRubric(unittest.TestCase):
 
 
 class Penalties(unittest.TestCase):
-    def test_many_files_auto(self):
-        r = rri.evaluate(c_score=0, f_override=4, d=0, k=0, p=0, t=0, a=0, x=0)
-        self.assertIn("many_files", r["penalties"])
-        self.assertEqual(r["penalties"]["many_files"][0], 8)
+    def test_broad_change_requires_coupling_for_extra_penalty(self):
+        paths = [f"scripts/example{i}.py" for i in range(11)]
+        for count, coupling, expected_score, penalized in (
+            (10, 0, 16, False), (11, 0, 18, False), (11, 2, 23, False),
+            (10, 3, 23, False), (11, 3, 33, True),
+        ):
+            with self.subTest(count=count, coupling=coupling):
+                result = rri.evaluate(c_score=0, touches=paths[:count], d=1,
+                                      k=coupling, t=1, x=2)
+                self.assertEqual(result["final"], expected_score)
+                self.assertEqual("many_files" in result["penalties"], penalized)
+                self.assertEqual(bool(result["triggers"]), penalized)
 
     def test_complex_and_domain_auto(self):
         r = rri.evaluate(c_score=4, f_override=0, d=3, k=0, p=0, t=0, a=0, x=0)
@@ -208,9 +216,16 @@ class Decomposition(unittest.TestCase):
         r = rri.evaluate(c_score=4, f_override=0, d=3, k=0, p=0, t=0, a=0, x=0)
         self.assertTrue(any("C >= 4 and D >= 3" in t for t in r["triggers"]))
 
-    def test_high_rri_triggers(self):
-        r = rri.evaluate(c_score=5, f_override=5, d=5, k=5, p=5, t=5, a=5, x=5)
-        self.assertTrue(any("RRI > 70" in t for t in r["triggers"]))
+    def test_score_alone_triggers_decomposition_from_56_in_both_reports(self):
+        for final, t, a, k, x in [(55, 2, 2, 2, 5), (56, 2, 2, 3, 4),
+                                  (70, 3, 5, 4, 5), (71, 4, 5, 4, 4)]:
+            with self.subTest(final=final):
+                result = rri.evaluate(c_score=3, f_override=3, d=3, p=3, t=t, a=a, k=k, x=x)
+                self.assertEqual(result["final"], final)
+                triggers = ["RRI >= 56"] if final >= 56 else []
+                self.assertEqual(json.loads(rri.render_json(result))["triggers"], triggers)
+                message = "triggered by RRI >= 56" if triggers else "not triggered"
+                self.assertIn("**Decomposition:** " + message, rri.render_markdown(result))
 
     def test_no_trigger_low(self):
         r = rri.evaluate(c_score=1, f_override=1, d=1, k=1, p=0, t=2, a=0, x=2)
@@ -236,6 +251,25 @@ class CliBehavior(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, SCRIPT, *args],
                               capture_output=True, text=True)
+
+    def test_editorial_annotation_targets_an_affected_nonmigration_file(self):
+        path = "internal/domain/auth/service_test.go"
+        flags = ("--platform", "fenix", "--auto-cc", "--T", "0", "--A", "0",
+                 "--X", "0", "--D", "0", "--K", "0", "--P", "0", "--json")
+        result = self.run_cli(*flags, "--touches", path, "--touches", "./" + path,
+                              "--editorial-path", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["final"], 0)
+        self.assertFalse(data["criticality_suggested"])
+        self.assertIn(path, data["advisories"][0])
+        migration = "infra/migrations/001_init.up.sql"
+        for affected, annotated, reason in [(path, "other.go", "outside affected paths"),
+                                            (migration, migration, "migrations cannot")]:
+            with self.subTest(annotated=annotated):
+                result = self.run_cli(*flags, "--touches", affected, "--editorial-path", annotated)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(reason, result.stderr)
 
     def test_ok_markdown(self):
         r = self.run_cli("--cc", "12", "--F", "1", "--D", "2", "--K", "2",
@@ -513,6 +547,38 @@ class GitDiffBehavior(unittest.TestCase):
                          d=0, k=0, p=0, t=0, a=0, x=0,
                          git=git_should_not_be_called)
         self.assertEqual(r["scores"]["F"], 0)  # 1 file -> F score 0
+
+    def test_auth_behavior_and_assertions_keep_their_floors_in_mixed_diffs(self):
+        editorial = "internal/domain/auth/help.go"
+        for behavioral in ["internal/domain/auth/service.go", "internal/domain/auth/service_test.go"]:
+            with self.subTest(behavioral=behavioral):
+                result = rri.evaluate(c_score=0, git=lambda base: [editorial, behavioral],
+                                      editorial_paths=[editorial], profile=rri.PROFILES["fenix"])
+                self.assertTrue(result["criticality_suggested"])
+                self.assertEqual(result["penalties"]["auth_security"][0], 10)
+                self.assertEqual(result["band"]["label"], "Moderate")
+
+    def test_editorial_path_keeps_explicit_impact_and_penalty(self):
+        path = "internal/domain/auth/service_test.go"
+        result = rri.evaluate(c_score=2, touches=[path], editorial_paths=[path],
+                              p=4, manual_penalties=["auth_security"])
+        self.assertEqual(result["scores"]["C"], 2)
+        self.assertEqual(result["scores"]["P"], 4)
+        self.assertTrue(result["criticality_suggested"])
+        self.assertEqual(result["penalties"]["auth_security"], (10, "manual flag"))
+
+    def test_auto_cc_measures_only_behavioral_paths(self):
+        source = "scripts/example.py"
+        editorial = "scripts/wording.py"
+        def measure(paths):
+            self.assertEqual(paths, [source])
+            return 12, "measured changed logic"
+
+        profile = rri.PlatformProfile(name="example", measure_cc=measure)
+        result = rri.evaluate(auto_cc=True, touches=[source, editorial],
+                              editorial_paths=[editorial], profile=profile)
+        self.assertEqual(result["scores"]["C"], 2)
+        self.assertEqual(result["scores"]["F"], 1)
 
 
 if __name__ == "__main__":

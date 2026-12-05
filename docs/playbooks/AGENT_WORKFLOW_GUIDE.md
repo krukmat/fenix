@@ -137,6 +137,11 @@ status: active
 The workflow derives approval gates, effort, model tier, and decomposition from
 RRI instead of agent-specific templates.
 
+Assume a personal project unless the owner specifies otherwise. When declaring
+a task critical, name the concrete failure, the affected user, data or downstream
+decision, and the consequence. A short sentence suffices. Estimate execution
+cost separately when needed.
+
 | RRI band | Agent action |
 |---|---|
 | 0-25 | Execute directly after computing RRI; include the score in closure. |

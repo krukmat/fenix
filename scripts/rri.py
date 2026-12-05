@@ -14,6 +14,7 @@ Usage (post-implementation, measured from the working branch):
 """
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -424,8 +425,8 @@ def detect_penalties(scores, matched_auth, manual):
     Each penalty is applied at most once; an auto reason wins over a manual one.
     """
     applied = {}
-    if scores["F"] >= 4:
-        applied["many_files"] = (8, f"F={scores['F']} >= 4")
+    if scores["F"] >= 4 and scores["K"] >= 3:
+        applied["many_files"] = (8, f"F={scores['F']} >= 4 and K={scores['K']} >= 3")
     if scores["C"] >= 4 and scores["D"] >= 3:
         applied["complex_and_domain"] = (
             10, f"C={scores['C']} >= 4 and D={scores['D']} >= 3")
@@ -451,9 +452,9 @@ BANDS = [
     (55, "Med-high", "L", "claude-sonnet-4-6", "claude-opus-4-8", "On",
      "Plan + explicit acceptance criteria required before approval."),
     (70, "Complex", "L", "claude-opus-4-8", "claude-opus-4-8", "On",
-     "Plan first. Human reviews the plan before any implementation."),
+     "Decompose into subtasks. Human reviews the plan before implementation."),
     (85, "High", "XL", "claude-opus-4-8", "claude-opus-4-8", "On",
-     "Characterization tests + explicit acceptance criteria + human reviews the diff."),
+     "Decompose into subtasks. Characterization tests + explicit acceptance criteria + human reviews the diff."),
     (100, "Very high", "XL", "claude-opus-4-8", "claude-opus-4-8", "On",
      "Do not implement directly. Produce an ADR + risk analysis + decompose into subtasks."),
     (float("inf"), "Excessive", "XL", "claude-opus-4-8", "claude-opus-4-8", "On",
@@ -474,14 +475,12 @@ def resolve_band(rri):
     raise AssertionError("unreachable: bands cover all values")
 
 
-def detect_triggers(rri, base, scores, applied):
+def detect_triggers(rri, scores, applied):
     """Return the list of decomposition triggers that fired (RRI_POLICY.md)."""
     triggers = []
-    if rri > 70:
-        triggers.append("RRI > 70")
-    if base > 100:
-        triggers.append("base RRI > 100")
-    if scores["F"] >= 4 and scores["K"] >= 3:
+    if rri >= 56:
+        triggers.append("RRI >= 56")
+    if "many_files" in applied:
         triggers.append("F >= 4 and K >= 3")
     if scores["C"] >= 4 and scores["D"] >= 3:
         triggers.append("C >= 4 and D >= 3")
@@ -505,7 +504,19 @@ def git_diff_paths(base):
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
-def evaluate(*, cc=None, c_score=None, auto_cc=False, touches=None,
+def resolve_file_scope(touches, f_override, base, git):
+    """Return distinct affected paths, their F score, and the source of the count."""
+    if touches:
+        source, paths = "--touches", touches
+    elif f_override is not None:
+        return [], f_override, f"--F override = {f_override}"
+    else:
+        source, paths = f"git diff --name-only {base}...HEAD", git(base)
+    paths = list(dict.fromkeys(os.path.normpath(path) for path in paths))
+    return paths, count_to_f(len(paths)), f"{source} -> {len(paths)} files"
+
+
+def evaluate(*, cc=None, c_score=None, auto_cc=False, touches=None, editorial_paths=None,
              f_override=None, base="main",
              d=0, k=0, p=0, t=0, a=0, x=0, manual_penalties=None, low_conf=None,
              git=git_diff_paths, profile=None):
@@ -522,28 +533,25 @@ def evaluate(*, cc=None, c_score=None, auto_cc=False, touches=None,
     if profile is None:
         profile = detect_platform()
 
-    # F + the path set used for the anchor rubric.
-    # Resolved first so --auto-cc can reuse the same list without a second git call.
-    if touches:
-        paths = list(touches)
-        f = count_to_f(len(paths))
-        f_ev = f"--touches -> {len(paths)} files"
-    elif f_override is not None:
-        paths = []
-        f = f_override
-        f_ev = f"--F override = {f_override}"
-    else:
-        paths = git(base)
-        f = count_to_f(len(paths))
-        f_ev = f"git diff --name-only {base}...HEAD -> {len(paths)} files"
+    paths, f, f_ev = resolve_file_scope(touches, f_override, base, git)
+    editorial = {os.path.normpath(path) for path in editorial_paths or ()}
+    unknown = editorial.difference(paths)
+    if unknown:
+        raise ValueError(f"--editorial-path outside affected paths: {', '.join(sorted(unknown))}")
+    migrations = sorted(path for path in editorial if "migrations" in Path(path).parts)
+    if migrations:
+        raise ValueError(f"migrations cannot use --editorial-path: {', '.join(migrations)}")
+    behavioral_paths = [path for path in paths if path not in editorial]
 
     # C: raw CC mapped via the policy table, else the pre-computed score, else
     # auto-measured by the active platform's measurer over the resolved path list.
     if cc is not None:
         c = cc_to_score(cc)
         c_ev = f"raw CC {cc} -> score {c} (policy CC table)"
+    elif auto_cc and editorial and not behavioral_paths:
+        c, c_ev = 0, "all affected files declared editorial; no changed control flow"
     elif auto_cc:
-        measured, measure_ev = profile.measure_cc(paths)
+        measured, measure_ev = profile.measure_cc(behavioral_paths)
         if measured is not None:
             c = cc_to_score(measured)
             c_ev = f"{measure_ev} -> score {c} (policy CC table)"
@@ -557,7 +565,8 @@ def evaluate(*, cc=None, c_score=None, auto_cc=False, touches=None,
         c = c_score
         c_ev = "agent-supplied score"
 
-    floors, rows, advisories, matched_auth = match_rubric(paths, profile.rubric)
+    floors, rows, advisories, matched_auth = match_rubric(behavioral_paths, profile.rubric)
+    advisories.extend(f"{path}: declared editorial; counted in F only" for path in sorted(editorial))
 
     # Agent judgments, with D/P/K raised to the rubric floor (never lowered).
     agent = {"D": d, "K": k, "P": p}
@@ -592,7 +601,7 @@ def evaluate(*, cc=None, c_score=None, auto_cc=False, touches=None,
     final = base_val + penalty_total
 
     band = resolve_band(final)
-    triggers = detect_triggers(final, base_val, scores, applied)
+    triggers = detect_triggers(final, scores, applied)
 
     # Advisory criticality signal (does not affect score/band/penalties).
     # matched_auth is a prior fact independent of the agent's raw --P input;
@@ -718,6 +727,9 @@ def build_parser():
                        metavar="0-5", help=f"{name} judgment (raised to anchor-rubric floor)")
     p.add_argument("--touches", action="append", metavar="PATH",
                    help="Affected path; repeatable. Drives F and the anchor rubric.")
+    p.add_argument("--editorial-path", action="append", metavar="PATH",
+                   help="Affected file with wording, comment or formatting changes only. "
+                        "Counts in F. Omit for migrations and changes to behavior or assertions.")
     p.add_argument("--base", default="main", help="Base branch for git-diff fallback")
     p.add_argument("--F", dest="f_override", type=_score_arg("--F"), metavar="0-5",
                    help="Manual F score (overrides git; use with no --touches)")
@@ -750,10 +762,11 @@ def main(argv=None):
     try:
         result = evaluate(
             cc=args.cc, c_score=args.c_score, auto_cc=args.auto_cc,
-            touches=args.touches, f_override=args.f_override, base=args.base,
+            touches=args.touches, editorial_paths=args.editorial_path,
+            f_override=args.f_override, base=args.base,
             d=args.D, k=args.K, p=args.P, t=args.T, a=args.A, x=args.X,
             manual_penalties=args.penalty, low_conf=low, profile=profile)
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         parser.error(str(exc))
 
     print(render_json(result) if args.json else render_markdown(result))

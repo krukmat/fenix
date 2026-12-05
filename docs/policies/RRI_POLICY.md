@@ -13,14 +13,17 @@ status: active
 
 ## Purpose
 
-RRI estimates how much reasoning, context, caution, and verification a task
-requires before an AI agent may safely implement it.
+Use RRI to choose a proportionate next step for a change: execute and verify,
+ask the owner to approve, or split the work. Assume a personal project unless
+the owner specifies another context. Score the actual users, data, dependencies
+and recovery path. Estimate tokens or elapsed time separately when needed.
 
 RRI **determines the approval gate and evidence required** before an agent may
 implement a task. For bands **RRI 26+**, the HITL approval checkpoint is
 mandatory; what the band controls is what evidence the agent must bring to it.
 For band **RRI 0–25**, the agent executes directly without presenting a full
-approval packet (see `docs/policies/HITL_AUTONOMY_POLICY.md` for the full rule).
+approval packet. Actions requiring explicit approval under
+`docs/policies/HITL_AUTONOMY_POLICY.md` still require it at every score.
 
 ## Formula
 
@@ -145,9 +148,9 @@ two independent agents score the same task to the same number.
 
 ## Fenix anchor rubric
 
-Use this table to derive the **minimum floor** for D, P, and K when the task
-touches these paths. Score higher if the specific change within the path warrants
-it; **never score lower than the floor**.
+Use this table to derive the **minimum floor** for D, P, and K for each
+affected file. Score higher when the change warrants it. For a file whose
+entire edit is editorial, declare `--editorial-path` as described below.
 
 | Task touches | D floor | P floor | K floor | ADR anchor |
 |---|---|---|---|---|
@@ -176,7 +179,7 @@ Apply each penalty independently; they are additive.
 | Tests missing **and** public/security/data impact is high (P ≥ 4) | +10 |
 | Cyclomatic complexity > 30 (C ≥ 4) **and** domain complexity ≥ 3 (D ≥ 3) | +10 |
 | Task touches authn, authz, permissions, security, ownership, or sensitive data | +10 |
-| Task is likely to affect more than 10 files (F ≥ 4) | +8 |
+| Broad change (F ≥ 4) across coupled components (K ≥ 3) | +8 |
 | An architecture or process/policy decision is required | +12 |
 | No clear verification strategy exists | +15 |
 
@@ -228,7 +231,6 @@ recorded in the task closure report.
 Split a task into subtasks before implementing if **any** of the following apply:
 
 - Final RRI ≥ 56. This is the default hard gate for Complex, High, Very high, and Excessive tasks.
-- RRI > 70, or base RRI > 100 (before penalties).
 - F ≥ 4 **and** K ≥ 3 — large change surface with high coupling; isolate each seam.
 - C ≥ 4 **and** D ≥ 3 — the +10 penalty activates; separate complex logic into a testable unit first.
 - The +8 penalty is active (refactor + behavior change combined) — always separate refactor from functional change into distinct tasks/commits.
@@ -313,9 +315,17 @@ python3 scripts/rri.py \
   [--penalty no_verification]
 ```
 
-`--touches` feeds both the F file count and the anchor-rubric floor derivation.
-Repeat it once per affected path. The script raises D/P/K to their rubric floors
-automatically and reports any raise in the evidence column.
+`--touches` takes repository-relative paths. Each distinct file counts once in F.
+By default all paths contribute their D/P/K floors. For example, when the only
+edit in `internal/domain/auth/service_test.go` is a typo in a test failure
+message, pass both `--touches internal/domain/auth/service_test.go` and
+`--editorial-path internal/domain/auth/service_test.go`. The latter flag can
+also name a file in the measured Git diff. It excludes that file from path
+floors and automatic complexity measurement. Explicit scores and penalties
+still apply. Check the planned edit or diff before declaring it editorial.
+Leave assertions, expected values, machine-consumed messages and any file
+with a mixture of wording and behavior changes under the normal rubric.
+Migration files always use the normal scoring path.
 
 **Post-implementation** (diff is available; omit `--touches`):
 
